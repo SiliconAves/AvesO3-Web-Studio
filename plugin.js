@@ -4,6 +4,7 @@ CrossPoint.registerPlugin((container, api) => {
     const ICON_FILE = "icon.png";
     const SEARCHES_PATH = "/.crosspoint/ao3_saved_searches.json";
     const TAGS_TSV_PATH = "/.crosspoint/ao3_tag_text.tsv";
+    const INDEX_BIN_PATH = "/.crosspoint/ao3_library_index.bin";
     const FANDOM_COVERS_PATH = "/.crosspoint/ao3_fandom_covers.json";
     const FANDOM_COVERS_DIR = "/.fandom_covers";
     const MAX_ENTRIES = 128;
@@ -30,7 +31,10 @@ CrossPoint.registerPlugin((container, api) => {
     let dirty = false;
 
     // Fandom Icons state
-    let fandomCovers = {}; // { normalizedFandomKey: "filename.bmp" }
+    let fandomCovers = {}; // { "Exact Fandom Name": "filename.bmp" }
+    let fandomFolderFiles = []; // ["hazbin.bmp", ...]
+    let fandomCatalog = []; // [{ fandom, key, count }]
+    let fandomCatalogNote = "";
     let sourceImage = null;
     let lastBmpBytes = null;
     let filenameManuallyEdited = false;
@@ -73,6 +77,30 @@ CrossPoint.registerPlugin((container, api) => {
 
     function normalizeFandomKey(str) {
       return String(str || "").trim().replace(/\s+/g, " ").toLowerCase();
+    }
+
+    function findCoverEntry(fandomName) {
+      const trimmed = String(fandomName || "").trim();
+      if (!trimmed) return null;
+      if (Object.prototype.hasOwnProperty.call(fandomCovers, trimmed)) {
+        return { key: trimmed, filename: fandomCovers[trimmed] };
+      }
+      const targetNorm = normalizeFandomKey(trimmed);
+      for (const [k, v] of Object.entries(fandomCovers)) {
+        if (normalizeFandomKey(k) === targetNorm) {
+          return { key: k, filename: v };
+        }
+      }
+      return null;
+    }
+
+    const utf8Decoder = new TextDecoder("utf-8");
+
+    function readCStr(bytes, offset, maxLen) {
+      let end = offset;
+      const limit = Math.min(bytes.length, offset + maxLen);
+      while (end < limit && bytes[end] !== 0) end++;
+      return utf8Decoder.decode(bytes.subarray(offset, end)).trim();
     }
 
     function slugifyBmpFilename(fandom) {
@@ -508,6 +536,32 @@ CrossPoint.registerPlugin((container, api) => {
       }
       .ao3s-chip:hover { background: var(--ao3s-chip-hover); }
       .ao3s-chip:active { background: var(--ao3s-brand); color: #fff; }
+      .ao3s-chip.assigned {
+        border-color: rgba(47, 133, 90, 0.48);
+        background: rgba(47, 133, 90, 0.14);
+        color: #276749;
+      }
+      .ao3s-chip.assigned:hover {
+        background: rgba(47, 133, 90, 0.24);
+      }
+      @media (prefers-color-scheme: dark) {
+        .ao3s-chip.assigned {
+          border-color: rgba(72, 187, 120, 0.45);
+          background: rgba(72, 187, 120, 0.16);
+          color: #68d391;
+        }
+        .ao3s-chip.assigned:hover {
+          background: rgba(72, 187, 120, 0.26);
+        }
+      }
+      :is(.dark, [data-theme="dark"]) .ao3s-chip.assigned {
+        border-color: rgba(72, 187, 120, 0.45);
+        background: rgba(72, 187, 120, 0.16);
+        color: #68d391;
+      }
+      :is(.dark, [data-theme="dark"]) .ao3s-chip.assigned:hover {
+        background: rgba(72, 187, 120, 0.26);
+      }
       .ao3s-chip small { opacity: 0.7; }
 
       /* Meta & Grouped List */
@@ -737,11 +791,37 @@ CrossPoint.registerPlugin((container, api) => {
         image-rendering: pixelated;
         flex: 0 0 24px;
       }
-      .ao3s-file-tag {
-        font-size: 11px;
-        opacity: 0.7;
-        margin-left: auto;
+      .ao3s-icon-file-info {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 1 1 auto;
+        min-width: 0;
+        cursor: pointer;
+      }
+      .ao3s-icon-filename {
+        font-size: 13px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .ao3s-icon-extra {
+        font-size: 11px;
+        opacity: 0.65;
+        flex: 0 0 auto;
+      }
+      .ao3s-icon-select {
+        height: 30px !important;
+        line-height: 28px !important;
+        font-size: 12px !important;
+        flex: 0 1 220px !important;
+        max-width: 220px !important;
+        min-width: 120px !important;
+        text-overflow: ellipsis;
+      }
+      .ao3s-icon-select.unassigned {
+        opacity: 0.75;
       }
     `;
     container.appendChild(style);
@@ -916,7 +996,7 @@ CrossPoint.registerPlugin((container, api) => {
     // =========================================================================
     // SECTION 2: FANDOM ICONS (1-BIT BMP CONVERTER & ASSIGNMENT)
     // =========================================================================
-    const iconsCard = createDropdownCard("Fandom Icons Manager", "80 x 80 1-bit .bmp", false);
+    const iconsCard = createDropdownCard("Fandom Icons Generator", "", false);
 
     const convBox = document.createElement("div");
     convBox.className = "ao3s-conv-box";
@@ -941,7 +1021,6 @@ CrossPoint.registerPlugin((container, api) => {
     lightFrame.appendChild(lightCanvas);
     const lightLabel = document.createElement("span");
     lightLabel.className = "ao3s-prev-label";
-    lightLabel.textContent = "Light";
     lightCard.append(lightFrame, lightLabel);
 
     const darkCard = document.createElement("div");
@@ -954,7 +1033,6 @@ CrossPoint.registerPlugin((container, api) => {
     darkFrame.appendChild(darkCanvas);
     const darkLabel = document.createElement("span");
     darkLabel.className = "ao3s-prev-label";
-    darkLabel.textContent = "Dark";
     darkCard.append(darkFrame, darkLabel);
 
     previews.append(lightCard, darkCard);
@@ -1038,7 +1116,11 @@ CrossPoint.registerPlugin((container, api) => {
     saveIconBtn.disabled = true;
 
     assignRow.append(fandomInput, bmpNameInput, downloadBmpBtn, saveIconBtn);
-    convBox.append(convTop, assignRow);
+
+    const fandomSuggestBox = document.createElement("div");
+    fandomSuggestBox.className = "ao3s-suggest";
+
+    convBox.append(convTop, assignRow, fandomSuggestBox);
 
     const iconsMetaBar = document.createElement("div");
     iconsMetaBar.className = "ao3s-meta";
@@ -1490,73 +1572,323 @@ CrossPoint.registerPlugin((container, api) => {
       img.src = url;
     }
 
+    function getDropdownFandomOptions() {
+      const byNorm = new Map();
+      for (const item of fandomCatalog) {
+        byNorm.set(item.key, item.fandom);
+      }
+      for (const mappedKey of Object.keys(fandomCovers)) {
+        const nk = normalizeFandomKey(mappedKey);
+        if (nk && !byNorm.has(nk)) {
+          byNorm.set(nk, mappedKey);
+        }
+      }
+      return Array.from(byNorm.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    }
+
+    async function reassignBmpFile(filename, nextFandom, selectEl) {
+      if (selectEl) selectEl.disabled = true;
+      setIconsStatus(`Updating assignment for ${filename}...`);
+      try {
+        // Remove previous fandom(s) pointing to this .bmp file
+        for (const [k, v] of Object.entries(fandomCovers)) {
+          if (v === filename) {
+            delete fandomCovers[k];
+          }
+        }
+        if (nextFandom) {
+          fandomCovers[nextFandom] = filename;
+        }
+        const payload = JSON.stringify(fandomCovers, null, 2) + "\n";
+        await api.writeFile(FANDOM_COVERS_PATH, toBase64Utf8(payload));
+        renderFandomCoversList();
+        renderFandomSuggestions(document.activeElement === fandomInput);
+        setIconsStatus(
+          nextFandom ? `Assigned ${filename} to "${nextFandom}".` : `Unassigned ${filename}.`,
+          "ok"
+        );
+      } catch (err) {
+        if (selectEl) selectEl.disabled = false;
+        setIconsStatus(`Failed to update mapping: ${err.message || err}`, "err");
+      }
+    }
+
     function renderFandomCoversList() {
       iconsListEl.replaceChildren();
-      const keys = Object.keys(fandomCovers).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-      iconsCountLabel.textContent = `${keys.length} assigned fandom icon(s)`;
 
-      if (keys.length === 0) {
+      // Merge all .bmp files found in /.fandom_covers with any mapped filenames in ao3_fandom_covers.json
+      const fileSet = new Set(fandomFolderFiles);
+      for (const mappedFile of Object.values(fandomCovers)) {
+        if (typeof mappedFile === "string" && mappedFile.trim()) {
+          fileSet.add(mappedFile.trim());
+        }
+      }
+      const allFiles = Array.from(fileSet).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+
+      // Reverse lookup: filename -> [fandom1, fandom2, ...]
+      const fandomsByFile = new Map();
+      for (const [fandomName, bmpFile] of Object.entries(fandomCovers)) {
+        if (!fandomsByFile.has(bmpFile)) fandomsByFile.set(bmpFile, []);
+        fandomsByFile.get(bmpFile).push(fandomName);
+      }
+
+      const assignedFileCount = allFiles.filter((f) => fandomsByFile.has(f)).length;
+      iconsCountLabel.textContent = `${allFiles.length} icon file(s) (${assignedFileCount} assigned)`;
+
+      if (allFiles.length === 0) {
         const empty = document.createElement("div");
         empty.style.opacity = "0.7";
         empty.style.fontSize = "13px";
-        empty.textContent = "No fandom icons assigned yet. Convert an image above and assign it to a fandom.";
+        empty.textContent = "No .bmp icons found in /.fandom_covers yet. Convert and save an image above.";
         iconsListEl.appendChild(empty);
         return;
       }
 
-      for (const fandomKey of keys) {
-        const filename = fandomCovers[fandomKey];
+      const fandomOptions = getDropdownFandomOptions();
+      const cacheBust = Date.now();
+
+      for (const filename of allFiles) {
+        const assignedList = fandomsByFile.get(filename) || [];
+        const primaryFandom = assignedList[0] || "";
+
         const row = document.createElement("div");
         row.className = "ao3s-row";
 
-        const main = document.createElement("div");
-        main.className = "ao3s-row-main";
+        const fileInfo = document.createElement("div");
+        fileInfo.className = "ao3s-icon-file-info";
 
         const thumb = document.createElement("img");
         thumb.className = "ao3s-thumb";
-        thumb.alt = fandomKey;
-        thumb.src = `/download?path=${encodeURIComponent(`${FANDOM_COVERS_DIR}/${filename}`)}&t=${Date.now()}`;
+        thumb.alt = filename;
+        thumb.src = `/download?path=${encodeURIComponent(`${FANDOM_COVERS_DIR}/${filename}`)}&t=${cacheBust}`;
         thumb.addEventListener("error", () => {
           thumb.style.visibility = "hidden";
         });
 
-        const text = document.createElement("span");
-        text.className = "ao3s-query";
-        text.textContent = fandomKey;
+        const nameEl = document.createElement("span");
+        nameEl.className = "ao3s-icon-filename";
+        nameEl.textContent = filename;
 
-        const fileTag = document.createElement("span");
-        fileTag.className = "ao3s-file-tag";
-        fileTag.textContent = filename;
+        fileInfo.append(thumb, nameEl);
 
-        main.append(thumb, text, fileTag);
-        main.addEventListener("click", () => {
-          fandomInput.value = fandomKey;
+        if (assignedList.length > 1) {
+          const extra = document.createElement("span");
+          extra.className = "ao3s-icon-extra";
+          extra.textContent = `+${assignedList.length - 1}`;
+          extra.title = `Also assigned to: ${assignedList.slice(1).join(", ")}`;
+          fileInfo.appendChild(extra);
+        }
+
+        fileInfo.addEventListener("click", () => {
           bmpNameInput.value = filename;
           filenameManuallyEdited = true;
-          fandomInput.focus();
-          setIconsStatus(`Selected "${fandomKey}" (${filename}).`);
+          if (primaryFandom) fandomInput.value = primaryFandom;
+          setIconsStatus(`Selected ${filename}.`);
         });
 
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "ao3s-del";
-        del.title = "Unassign fandom icon";
-        del.setAttribute("aria-label", "Unassign");
-        del.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
-        del.addEventListener("click", async () => {
-          delete fandomCovers[fandomKey];
-          renderFandomCoversList();
-          try {
-            const payload = JSON.stringify(fandomCovers, null, 2) + "\n";
-            await api.writeFile(FANDOM_COVERS_PATH, toBase64Utf8(payload));
-            setIconsStatus(`Unassigned icon for "${fandomKey}".`, "ok");
-          } catch (err) {
-            setIconsStatus(`Failed to update mapping: ${err.message || err}`, "err");
-          }
+        const select = document.createElement("select");
+        select.className = primaryFandom ? "ao3s-select ao3s-icon-select" : "ao3s-select ao3s-icon-select unassigned";
+        select.title = "Assign or reassign fandom";
+
+        const unassignOpt = document.createElement("option");
+        unassignOpt.value = "";
+        unassignOpt.textContent = "— Unassigned —";
+        select.appendChild(unassignOpt);
+
+        for (const fandomName of fandomOptions) {
+          const opt = document.createElement("option");
+          opt.value = fandomName;
+          opt.textContent = fandomName;
+          select.appendChild(opt);
+        }
+
+        select.value = primaryFandom;
+        select.addEventListener("change", () => {
+          reassignBmpFile(filename, select.value, select);
         });
 
-        row.append(main, del);
+        row.append(fileInfo, select);
         iconsListEl.appendChild(row);
+      }
+    }
+
+    async function loadFandomIconFiles() {
+      try {
+        let rawEntries = null;
+        if (api && typeof api.listDir === "function") {
+          rawEntries = await api.listDir(FANDOM_COVERS_DIR);
+        } else if (api && typeof api.listFiles === "function") {
+          rawEntries = await api.listFiles(FANDOM_COVERS_DIR);
+        } else {
+          let res = await fetch(`/api/files?path=${encodeURIComponent(FANDOM_COVERS_DIR)}`, { cache: "no-store" });
+          if (!res.ok) {
+            res = await fetch(`/api/files?path=${encodeURIComponent(".fandom_covers")}`, { cache: "no-store" });
+          }
+          if (res.ok) {
+            rawEntries = await res.json();
+          }
+        }
+
+        const list = Array.isArray(rawEntries)
+          ? rawEntries
+          : (rawEntries && (rawEntries.files || rawEntries.entries || rawEntries.items)) || [];
+
+        const bmps = [];
+        for (const entry of list) {
+          if (typeof entry === "string") {
+            const base = entry.split("/").pop().trim();
+            if (base.toLowerCase().endsWith(".bmp")) bmps.push(base);
+          } else if (entry && typeof entry === "object") {
+            if (entry.isDir || entry.isDirectory || entry.dir === true || entry.type === "dir" || entry.type === "directory") continue;
+            const rawName = String(entry.name || entry.filename || entry.path || "").split("/").pop().trim();
+            if (rawName.toLowerCase().endsWith(".bmp")) bmps.push(rawName);
+          }
+        }
+
+        fandomFolderFiles = Array.from(new Set(bmps));
+        renderFandomCoversList();
+      } catch (_) {
+        // Fallback cleanly to mapped files in ao3_fandom_covers.json
+      }
+    }
+
+    function renderFandomSuggestions(showTopWhenEmpty = false) {
+      fandomSuggestBox.replaceChildren();
+      const rawTerm = fandomInput.value.trim().toLowerCase();
+      if (!rawTerm && !showTopWhenEmpty) return;
+
+      // Combine indexed fandoms with any keys already mapped in ao3_fandom_covers.json
+      const merged = new Map();
+      for (const item of fandomCatalog) {
+        merged.set(item.key, { fandom: item.fandom, key: item.key, count: item.count });
+      }
+      for (const mappedKey of Object.keys(fandomCovers)) {
+        const normKey = normalizeFandomKey(mappedKey);
+        if (normKey && !merged.has(normKey)) {
+          merged.set(normKey, { fandom: mappedKey, key: normKey, count: 0 });
+        }
+      }
+
+      if (merged.size === 0) {
+        if (fandomCatalogNote) {
+          const note = document.createElement("span");
+          note.className = "ao3s-suggest-note";
+          note.textContent = fandomCatalogNote;
+          fandomSuggestBox.appendChild(note);
+        }
+        return;
+      }
+
+      const matches = [];
+      for (const item of merged.values()) {
+        if (rawTerm && !item.fandom.toLowerCase().includes(rawTerm)) continue;
+        matches.push(item);
+      }
+
+      // Prioritize unassigned fandoms first, then sort by work count and name
+      matches.sort((a, b) => {
+        const aDone = findCoverEntry(a.fandom) ? 1 : 0;
+        const bDone = findCoverEntry(b.fandom) ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        if (b.count !== a.count) return b.count - a.count;
+        return a.fandom.localeCompare(b.fandom, undefined, { sensitivity: "base" });
+      });
+
+      for (const item of matches.slice(0, 12)) {
+        const assignedEntry = findCoverEntry(item.fandom);
+        const assignedFile = assignedEntry ? assignedEntry.filename : "";
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = assignedFile ? "ao3s-chip assigned" : "ao3s-chip";
+
+        const label = document.createElement("span");
+        label.textContent = assignedFile ? `✓ ${item.fandom}` : item.fandom;
+        chip.appendChild(label);
+
+        if (item.count > 0) {
+          const count = document.createElement("small");
+          count.textContent = `(${item.count})`;
+          chip.appendChild(count);
+        }
+
+        chip.addEventListener("click", () => {
+          fandomInput.value = item.fandom;
+          if (assignedFile && !filenameManuallyEdited) {
+            bmpNameInput.value = assignedFile;
+          } else if (!filenameManuallyEdited) {
+            bmpNameInput.value = slugifyBmpFilename(item.fandom);
+          }
+          fandomSuggestBox.replaceChildren();
+          fandomInput.focus();
+        });
+        fandomSuggestBox.appendChild(chip);
+      }
+    }
+
+    async function loadFandomSuggestions() {
+      fandomCatalogNote = "Loading library fandoms...";
+      try {
+        const idxRes = await fetch(`/download?path=${encodeURIComponent(INDEX_BIN_PATH)}`, { cache: "no-store" });
+
+        if (!idxRes.ok) {
+          fandomCatalog = [];
+          fandomCatalogNote = idxRes.status === 404
+            ? "No ao3_library_index.bin found on device yet."
+            : `Could not read ${INDEX_BIN_PATH} (HTTP ${idxRes.status}).`;
+          renderFandomCoversList();
+          return;
+        }
+
+        const buf = await idxRes.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        if (bytes.length < 12 || bytes[0] !== 0x41 || bytes[1] !== 0x4f || bytes[2] !== 0x33 || bytes[3] !== 0x58) {
+          fandomCatalog = [];
+          fandomCatalogNote = "Unrecognized ao3_library_index.bin header.";
+          renderFandomCoversList();
+          return;
+        }
+
+        const view = new DataView(buf);
+        const recordCount = view.getUint16(5, true);
+        const stride = 239; // sizeof(CompactIndexRecord)
+        if (recordCount === 0 || bytes.length < 12 + stride) {
+          fandomCatalog = [];
+          fandomCatalogNote = "No indexed works found.";
+          renderFandomCoversList();
+          return;
+        }
+
+        // CompactIndexRecord (239B): title[64](0), author[32](64), wordCount(96), addedSeq(100),
+        // seriesName[32](104), seriesPart(136), fandom[32](138), rel1[32](170), rel2[32](202), cacheHash(234), flags(238)
+        // Read raw unmerged fandoms so each sub-fandom can have its own cover.
+        const counts = new Map();
+        const displayByKey = new Map();
+        for (let i = 0; i < recordCount; i++) {
+          const base = 12 + i * stride;
+          if (base + stride > bytes.length) break;
+
+          // Skip tombstoned records (AO3_FLAG_TOMBSTONE = 0x01 at offset 238)
+          if (bytes[base + 238] & 0x01) continue;
+
+          const rawFandom = readCStr(bytes, base + 138, 32);
+          if (!rawFandom) continue;
+
+          const key = normalizeFandomKey(rawFandom);
+          if (!key) continue;
+
+          counts.set(key, (counts.get(key) || 0) + 1);
+          if (!displayByKey.has(key)) displayByKey.set(key, rawFandom);
+        }
+
+        fandomCatalog = Array.from(counts.entries())
+          .map(([key, count]) => ({ fandom: displayByKey.get(key) || key, key, count }))
+          .sort((a, b) => (b.count - a.count) || a.fandom.localeCompare(b.fandom, undefined, { sensitivity: "base" }));
+
+        fandomCatalogNote = fandomCatalog.length === 0 ? "No fandoms found in index." : "";
+        renderFandomCoversList();
+      } catch (err) {
+        fandomCatalog = [];
+        fandomCatalogNote = `Fandom index error: ${err.message || err}`;
       }
     }
 
@@ -1569,9 +1901,9 @@ CrossPoint.registerPlugin((container, api) => {
           const cleaned = {};
           if (data && typeof data === "object" && !Array.isArray(data)) {
             for (const [k, v] of Object.entries(data)) {
-              const nk = normalizeFandomKey(k);
-              if (nk && typeof v === "string" && v.trim()) {
-                cleaned[nk] = v.trim();
+              const exactKey = String(k || "").trim();
+              if (exactKey && typeof v === "string" && v.trim()) {
+                cleaned[exactKey] = v.trim();
               }
             }
           }
@@ -1597,25 +1929,38 @@ CrossPoint.registerPlugin((container, api) => {
         setIconsStatus("Choose an image to convert first.", "err");
         return;
       }
-      const fandomKey = normalizeFandomKey(fandomInput.value);
-      if (!fandomKey) {
+      const rawInput = fandomInput.value.trim().replace(/\s+/g, " ");
+      if (!rawInput) {
         setIconsStatus("Enter a fandom name first.", "err");
         fandomInput.focus();
         return;
       }
 
-      const filename = sanitizeBmpFilename(bmpNameInput.value || slugifyBmpFilename(fandomKey));
+      // Preserve exact casing: reuse existing mapped key, match indexed fandom casing, or keep user input
+      const existing = findCoverEntry(rawInput);
+      const normInput = normalizeFandomKey(rawInput);
+      const catalogMatch = fandomCatalog.find((item) => item.key === normInput);
+      const targetKey = existing ? existing.key : (catalogMatch ? catalogMatch.fandom : rawInput);
+
+      const filename = sanitizeBmpFilename(bmpNameInput.value || slugifyBmpFilename(targetKey));
       bmpNameInput.value = filename;
 
       saveIconBtn.disabled = true;
       setIconsStatus(`Uploading ${filename} and updating mapping...`);
       try {
         await api.writeFile(`${FANDOM_COVERS_DIR}/${filename}`, bytesToBase64(lastBmpBytes));
-        fandomCovers[fandomKey] = filename;
+        fandomCovers[targetKey] = filename;
+        if (!fandomFolderFiles.includes(filename)) {
+          fandomFolderFiles.push(filename);
+        }
         const mapPayload = JSON.stringify(fandomCovers, null, 2) + "\n";
         await api.writeFile(FANDOM_COVERS_PATH, toBase64Utf8(mapPayload));
+        fandomInput.value = "";
+        bmpNameInput.value = "";
+        filenameManuallyEdited = false;
         renderFandomCoversList();
-        setIconsStatus(`Assigned ${filename} to "${fandomKey}".`, "ok");
+        renderFandomSuggestions(true);
+        setIconsStatus(`Assigned ${filename} to "${targetKey}".`, "ok");
       } catch (err) {
         setIconsStatus(`Save failed: ${err.message || err}`, "err");
       } finally {
@@ -1698,10 +2043,14 @@ CrossPoint.registerPlugin((container, api) => {
     threshSlider.addEventListener("input", rebuildIconPreview);
     invertCheck.addEventListener("change", rebuildIconPreview);
 
+    fandomInput.addEventListener("focus", () => {
+      renderFandomSuggestions(true);
+    });
     fandomInput.addEventListener("input", () => {
       if (!filenameManuallyEdited) {
         bmpNameInput.value = fandomInput.value.trim() ? slugifyBmpFilename(fandomInput.value) : "";
       }
+      renderFandomSuggestions(true);
     });
     bmpNameInput.addEventListener("input", () => {
       filenameManuallyEdited = bmpNameInput.value.trim().length > 0;
@@ -1720,13 +2069,19 @@ CrossPoint.registerPlugin((container, api) => {
     });
 
     saveIconBtn.addEventListener("click", saveAndAssignIcon);
-    iconsReloadBtn.addEventListener("click", loadFandomCovers);
+    iconsReloadBtn.addEventListener("click", () => {
+      loadFandomCovers();
+      loadFandomSuggestions();
+      loadFandomIconFiles();
+    });
 
     // Initial load
     drawPlaceholderPreviews();
     loadSavedSearches();
     loadTagSuggestions();
     loadFandomCovers();
+    loadFandomSuggestions();
+    loadFandomIconFiles();
   } catch (err) {
     const errBox = document.createElement("pre");
     errBox.style.cssText = "color:#dc2626;white-space:pre-wrap;font-size:12px;margin:0;";
