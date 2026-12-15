@@ -194,6 +194,11 @@ CrossPoint.registerPlugin((container, api) => {
 
     const style = document.createElement("style");
     style.textContent = `
+      .ao3s-wrap,
+      .ao3s-wrap * {
+        box-sizing: border-box;
+      }
+
       .ao3s-wrap {
         --ao3s-brand: #0e457c;
         --ao3s-brand-hover: #14589c;
@@ -207,7 +212,11 @@ CrossPoint.registerPlugin((container, api) => {
         --ao3s-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         display: flex;
         flex-direction: column;
-        gap: 18px;
+        gap: 20px;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        overflow-x: hidden;
         font-family: var(--ao3s-ui-font);
       }
 
@@ -242,8 +251,9 @@ CrossPoint.registerPlugin((container, api) => {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding-bottom: 14px;
+        padding-bottom: 20px;
         border-bottom: 2px solid var(--ao3s-header-border);
+        min-width: 0;
       }
       .ao3s-icon {
         display: block;
@@ -279,6 +289,7 @@ CrossPoint.registerPlugin((container, api) => {
         font-weight: 700;
         letter-spacing: 0.2px;
         line-height: 1.2;
+        min-width: 0;
       }
       .ao3s-title-brand {
         color: var(--ao3s-ink);
@@ -291,6 +302,9 @@ CrossPoint.registerPlugin((container, api) => {
 
       /* Collapsible Dropdown Sections (borderless, divider only) */
       .ao3s-card {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
         border: none !important;
         border-radius: 0 !important;
         background: transparent !important;
@@ -310,6 +324,7 @@ CrossPoint.registerPlugin((container, api) => {
         background: transparent !important;
         cursor: pointer;
         user-select: none;
+        min-width: 0;
       }
       .ao3s-card-summary::-webkit-details-marker {
         display: none;
@@ -344,6 +359,9 @@ CrossPoint.registerPlugin((container, api) => {
         display: flex;
         flex-direction: column;
         gap: 10px;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
         padding: 10px 0 2px;
         border: none !important;
         background: transparent !important;
@@ -356,6 +374,7 @@ CrossPoint.registerPlugin((container, api) => {
         align-items: center;
         gap: 6px;
         width: 100%;
+        min-width: 0;
       }
       .ao3s-search-pair {
         display: flex;
@@ -370,7 +389,7 @@ CrossPoint.registerPlugin((container, api) => {
         flex: 0 0 auto !important;
         width: auto !important;
         min-width: 0 !important;
-        max-width: none !important;
+        max-width: 100% !important;
         height: 34px !important;
         padding: 0 26px 0 10px !important;
         margin: 0 !important;
@@ -398,13 +417,14 @@ CrossPoint.registerPlugin((container, api) => {
       .ao3s-input-box {
         position: relative;
         flex: 1 1 115px;
-        min-width: 115px;
+        min-width: 0;
         display: flex;
         align-items: center;
       }
       .ao3s-input {
         width: 100% !important;
         min-width: 0 !important;
+        max-width: 100% !important;
         height: 34px !important;
         padding: 0 44px 0 10px !important;
         margin: 0 !important;
@@ -455,7 +475,7 @@ CrossPoint.registerPlugin((container, api) => {
         flex: 0 0 auto !important;
         width: auto !important;
         min-width: 0 !important;
-        max-width: none !important;
+        max-width: 100% !important;
         margin: 0 !important;
         padding: 6px 11px !important;
         border-radius: 6px;
@@ -505,12 +525,14 @@ CrossPoint.registerPlugin((container, api) => {
         color: #fff;
       }
 
-      /* Tag Suggestions */
+      /* Tag & Fandom Suggestions */
       .ao3s-suggest {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px;
+        width: 100%;
+        min-width: 0;
       }
       .ao3s-suggest:empty {
         display: none;
@@ -522,6 +544,7 @@ CrossPoint.registerPlugin((container, api) => {
       .ao3s-chip {
         width: auto !important;
         min-width: 0 !important;
+        max-width: 100% !important;
         margin: 0 !important;
         padding: 3px 9px !important;
         border-radius: 999px;
@@ -533,6 +556,12 @@ CrossPoint.registerPlugin((container, api) => {
         display: inline-flex;
         align-items: center;
         gap: 4px;
+      }
+      .ao3s-chip > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
       }
       .ao3s-chip:hover { background: var(--ao3s-chip-hover); }
       .ao3s-chip:active { background: var(--ao3s-brand); color: #fff; }
@@ -562,7 +591,10 @@ CrossPoint.registerPlugin((container, api) => {
       :is(.dark, [data-theme="dark"]) .ao3s-chip.assigned:hover {
         background: rgba(72, 187, 120, 0.26);
       }
-      .ao3s-chip small { opacity: 0.7; }
+      .ao3s-chip small {
+        opacity: 0.7;
+        flex: 0 0 auto;
+      }
 
       /* Meta & Grouped List */
       .ao3s-meta {
@@ -571,6 +603,8 @@ CrossPoint.registerPlugin((container, api) => {
         align-items: center;
         flex-wrap: wrap;
         gap: 8px;
+        width: 100%;
+        min-width: 0;
         font-size: 12px;
         opacity: 0.8;
       }
@@ -578,6 +612,8 @@ CrossPoint.registerPlugin((container, api) => {
         display: flex;
         flex-direction: column;
         gap: 5px;
+        width: 100%;
+        min-width: 0;
       }
       .ao3s-sep {
         display: flex;
@@ -608,6 +644,7 @@ CrossPoint.registerPlugin((container, api) => {
         border-radius: 6px;
         border: 1px solid #8883;
         background: #8881;
+        min-width: 0;
       }
       .ao3s-row.editing {
         border-color: var(--ao3s-accent-text);
@@ -668,7 +705,11 @@ CrossPoint.registerPlugin((container, api) => {
         color: #fff;
       }
 
-      .ao3s-status { font-size: 12px; min-height: 18px; }
+      .ao3s-status {
+        font-size: 12px;
+        min-height: 18px;
+        word-break: break-word;
+      }
       .ao3s-status.err { color: #f87171; font-weight: 600; }
       .ao3s-status.ok  { color: var(--ao3s-accent-text); font-weight: 600; }
 
@@ -690,36 +731,40 @@ CrossPoint.registerPlugin((container, api) => {
         display: flex;
         flex-direction: column;
         gap: 10px;
+        width: 100%;
+        min-width: 0;
       }
       .ao3s-conv-top {
         display: flex;
         flex-wrap: wrap;
-        gap: 12px;
+        gap: 10px;
         align-items: center;
+        width: 100%;
+        min-width: 0;
       }
       .ao3s-prev-col {
         display: flex;
         flex-direction: column;
         gap: 6px;
         flex: 0 0 auto;
+        max-width: 100%;
       }
       .ao3s-prev-col .ao3s-btn {
         width: 100% !important;
       }
       .ao3s-previews {
         display: flex;
-        gap: 8px;
+        gap: 6px;
         align-items: center;
       }
       .ao3s-prev-card {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 4px;
       }
       .ao3s-prev-frame {
-        width: 80px;
-        height: 80px;
+        width: 76px;
+        height: 76px;
         border-radius: 6px;
         border: 1px solid #8885;
         display: flex;
@@ -730,28 +775,25 @@ CrossPoint.registerPlugin((container, api) => {
       .ao3s-prev-frame.light { background: #ffffff; }
       .ao3s-prev-frame.dark  { background: #111827; }
       .ao3s-prev-frame canvas {
-        width: 80px;
-        height: 80px;
+        width: 76px;
+        height: 76px;
         image-rendering: pixelated;
         display: block;
-      }
-      .ao3s-prev-label {
-        font-size: 10px;
-        opacity: 0.75;
       }
       .ao3s-conv-controls {
         display: flex;
         flex-direction: column;
         gap: 8px;
-        flex: 1 1 190px;
+        flex: 1 1 145px;
         min-width: 0;
         font-size: 12px;
       }
       .ao3s-ctrl-row {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         width: 100%;
+        min-width: 0;
       }
       .ao3s-conv-controls label {
         display: inline-flex;
@@ -763,6 +805,7 @@ CrossPoint.registerPlugin((container, api) => {
       }
       .ao3s-range {
         flex: 1 1 auto;
+        width: 100%;
         min-width: 0;
         margin: 0 !important;
         accent-color: var(--ao3s-brand);
@@ -772,56 +815,116 @@ CrossPoint.registerPlugin((container, api) => {
         flex-wrap: wrap;
         gap: 6px;
         align-items: center;
+        width: 100%;
+        min-width: 0;
       }
       .ao3s-assign-fandom {
-        flex: 2 1 170px;
-        min-width: 140px;
+        width: auto !important;
+        flex: 2 1 190px;
+        min-width: 150px;
       }
       .ao3s-assign-file {
-        flex: 1 1 130px;
-        min-width: 120px;
+        width: auto !important;
+        flex: 1 1 125px;
+        min-width: 105px;
       }
-      .ao3s-thumb {
-        width: 24px;
-        height: 24px;
-        border-radius: 4px;
-        border: 1px solid #8885;
-        background: #fff;
-        object-fit: contain;
-        image-rendering: pixelated;
-        flex: 0 0 24px;
+
+      /* Responsive 3-Column Icon Grid */
+      .ao3s-icon-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        width: 100%;
+        min-width: 0;
       }
-      .ao3s-icon-file-info {
+      @media (min-width: 560px) {
+        .ao3s-icon-grid {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 8px;
+        }
+      }
+      @media (min-width: 760px) {
+        .ao3s-icon-grid {
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+      }
+
+      .ao3s-grid-card {
         display: flex;
+        flex-direction: column;
         align-items: center;
-        gap: 8px;
-        flex: 1 1 auto;
+        gap: 5px;
+        padding: 7px 6px 6px;
+        border-radius: 8px;
+        border: none;
+        background: #8881;
+        min-width: 0;
+        overflow: hidden;
+      }
+
+      .ao3s-grid-hit {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        width: 100%;
         min-width: 0;
         cursor: pointer;
       }
-      .ao3s-icon-filename {
-        font-size: 13px;
+      .ao3s-grid-thumb-box {
+        position: relative;
+        width: 56px;
+        height: 56px;
+        border-radius: 6px;
+        border: 1px solid #8885;
+        background: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+      }
+      .ao3s-grid-thumb {
+        width: 52px;
+        height: 52px;
+        object-fit: contain;
+        image-rendering: pixelated;
+        display: block;
+      }
+      .ao3s-grid-extra {
+        position: absolute;
+        top: -4px;
+        right: -5px;
+        padding: 1px 4px;
+        border-radius: 999px;
+        background: var(--ao3s-brand);
+        color: #fff;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      .ao3s-grid-name {
+        width: 100%;
+        font-size: 11px;
         font-weight: 600;
+        text-align: center;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .ao3s-icon-extra {
-        font-size: 11px;
-        opacity: 0.65;
-        flex: 0 0 auto;
-      }
-      .ao3s-icon-select {
-        height: 30px !important;
-        line-height: 28px !important;
-        font-size: 12px !important;
-        flex: 0 1 220px !important;
-        max-width: 220px !important;
-        min-width: 120px !important;
+      .ao3s-grid-select {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        height: 26px !important;
+        padding: 0 18px 0 6px !important;
+        background-position: right 5px center;
+        background-size: 10px 10px;
+        font-size: 11px !important;
+        line-height: 24px !important;
         text-overflow: ellipsis;
       }
-      .ao3s-icon-select.unassigned {
-        opacity: 0.75;
+      .ao3s-grid-select.unassigned {
+        opacity: 0.72;
       }
     `;
     container.appendChild(style);
@@ -994,7 +1097,7 @@ CrossPoint.registerPlugin((container, api) => {
     searchesCard.body.append(toolbar, suggestBox, metaBar, listEl, statusEl, footer);
 
     // =========================================================================
-    // SECTION 2: FANDOM ICONS (1-BIT BMP CONVERTER & ASSIGNMENT)
+    // SECTION 2: FANDOM ICONS (1-BIT BMP CONVERTER & GRID)
     // =========================================================================
     const iconsCard = createDropdownCard("Fandom Icon Generator", "", false);
 
@@ -1019,9 +1122,7 @@ CrossPoint.registerPlugin((container, api) => {
     lightCanvas.width = 80;
     lightCanvas.height = 80;
     lightFrame.appendChild(lightCanvas);
-    const lightLabel = document.createElement("span");
-    lightLabel.className = "ao3s-prev-label";
-    lightCard.append(lightFrame, lightLabel);
+    lightCard.append(lightFrame);
 
     const darkCard = document.createElement("div");
     darkCard.className = "ao3s-prev-card";
@@ -1031,9 +1132,7 @@ CrossPoint.registerPlugin((container, api) => {
     darkCanvas.width = 80;
     darkCanvas.height = 80;
     darkFrame.appendChild(darkCanvas);
-    const darkLabel = document.createElement("span");
-    darkLabel.className = "ao3s-prev-label";
-    darkCard.append(darkFrame, darkLabel);
+    darkCard.append(darkFrame);
 
     previews.append(lightCard, darkCard);
 
@@ -1131,13 +1230,13 @@ CrossPoint.registerPlugin((container, api) => {
     iconsReloadBtn.textContent = "Reload Icons";
     iconsMetaBar.append(iconsCountLabel, iconsReloadBtn);
 
-    const iconsListEl = document.createElement("div");
-    iconsListEl.className = "ao3s-list";
+    const iconsGridEl = document.createElement("div");
+    iconsGridEl.className = "ao3s-icon-grid";
 
     const iconsStatusEl = document.createElement("div");
     iconsStatusEl.className = "ao3s-status";
 
-    iconsCard.body.append(convBox, iconsMetaBar, iconsListEl, iconsStatusEl);
+    iconsCard.body.append(convBox, iconsMetaBar, iconsGridEl, iconsStatusEl);
 
     root.append(header, searchesCard.details, iconsCard.details);
     container.appendChild(root);
@@ -1420,7 +1519,7 @@ CrossPoint.registerPlugin((container, api) => {
     }
 
     // =========================================================================
-    // FANDOM ICONS CONVERTER & ASSIGNMENT LOGIC
+    // FANDOM ICONS CONVERTER & GRID LOGIC
     // =========================================================================
     function setIconsStatus(msg, kind = "") {
       iconsStatusEl.textContent = msg;
@@ -1614,7 +1713,7 @@ CrossPoint.registerPlugin((container, api) => {
     }
 
     function renderFandomCoversList() {
-      iconsListEl.replaceChildren();
+      iconsGridEl.replaceChildren();
 
       // Merge all .bmp files found in /.fandom_covers with any mapped filenames in ao3_fandom_covers.json
       const fileSet = new Set(fandomFolderFiles);
@@ -1637,10 +1736,11 @@ CrossPoint.registerPlugin((container, api) => {
 
       if (allFiles.length === 0) {
         const empty = document.createElement("div");
+        empty.style.gridColumn = "1 / -1";
         empty.style.opacity = "0.7";
         empty.style.fontSize = "13px";
         empty.textContent = "No .bmp icons found in /.fandom_covers yet. Convert and save an image above.";
-        iconsListEl.appendChild(empty);
+        iconsGridEl.appendChild(empty);
         return;
       }
 
@@ -1651,35 +1751,38 @@ CrossPoint.registerPlugin((container, api) => {
         const assignedList = fandomsByFile.get(filename) || [];
         const primaryFandom = assignedList[0] || "";
 
-        const row = document.createElement("div");
-        row.className = "ao3s-row";
+        const card = document.createElement("div");
+        card.className = primaryFandom ? "ao3s-grid-card assigned" : "ao3s-grid-card";
 
-        const fileInfo = document.createElement("div");
-        fileInfo.className = "ao3s-icon-file-info";
+        const hitArea = document.createElement("div");
+        hitArea.className = "ao3s-grid-hit";
+        hitArea.title = primaryFandom ? `${filename} → ${assignedList.join(", ")}` : `${filename} (unassigned)`;
+
+        const thumbBox = document.createElement("div");
+        thumbBox.className = "ao3s-grid-thumb-box";
 
         const thumb = document.createElement("img");
-        thumb.className = "ao3s-thumb";
+        thumb.className = "ao3s-grid-thumb";
         thumb.alt = filename;
         thumb.src = `/download?path=${encodeURIComponent(`${FANDOM_COVERS_DIR}/${filename}`)}&t=${cacheBust}`;
         thumb.addEventListener("error", () => {
           thumb.style.visibility = "hidden";
         });
-
-        const nameEl = document.createElement("span");
-        nameEl.className = "ao3s-icon-filename";
-        nameEl.textContent = filename;
-
-        fileInfo.append(thumb, nameEl);
+        thumbBox.appendChild(thumb);
 
         if (assignedList.length > 1) {
           const extra = document.createElement("span");
-          extra.className = "ao3s-icon-extra";
+          extra.className = "ao3s-grid-extra";
           extra.textContent = `+${assignedList.length - 1}`;
-          extra.title = `Also assigned to: ${assignedList.slice(1).join(", ")}`;
-          fileInfo.appendChild(extra);
+          thumbBox.appendChild(extra);
         }
 
-        fileInfo.addEventListener("click", () => {
+        const nameEl = document.createElement("div");
+        nameEl.className = "ao3s-grid-name";
+        nameEl.textContent = filename;
+
+        hitArea.append(thumbBox, nameEl);
+        hitArea.addEventListener("click", () => {
           bmpNameInput.value = filename;
           filenameManuallyEdited = true;
           if (primaryFandom) fandomInput.value = primaryFandom;
@@ -1687,12 +1790,14 @@ CrossPoint.registerPlugin((container, api) => {
         });
 
         const select = document.createElement("select");
-        select.className = primaryFandom ? "ao3s-select ao3s-icon-select" : "ao3s-select ao3s-icon-select unassigned";
-        select.title = "Assign or reassign fandom";
+        select.className = primaryFandom
+          ? "ao3s-select ao3s-grid-select"
+          : "ao3s-select ao3s-grid-select unassigned";
+        select.title = primaryFandom ? `Assigned: ${primaryFandom}` : "Assign fandom";
 
         const unassignOpt = document.createElement("option");
         unassignOpt.value = "";
-        unassignOpt.textContent = "— Unassigned —";
+        unassignOpt.textContent = "Unassigned";
         select.appendChild(unassignOpt);
 
         for (const fandomName of fandomOptions) {
@@ -1707,8 +1812,8 @@ CrossPoint.registerPlugin((container, api) => {
           reassignBmpFile(filename, select.value, select);
         });
 
-        row.append(fileInfo, select);
-        iconsListEl.appendChild(row);
+        card.append(hitArea, select);
+        iconsGridEl.appendChild(card);
       }
     }
 
