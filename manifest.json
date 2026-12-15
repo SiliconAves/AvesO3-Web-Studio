@@ -1,0 +1,14 @@
+{
+  "name": "aveso3-studio",
+  "title": "AvesO3 Web Studio",
+  "description": "Manage AO3 saved searches and tag filters from your browser.",
+  "author": "AvesO3",
+  "version": "1.0.1",
+  "mount": "settings",
+  "files": [
+    "manifest.json",
+    "plugin.js",
+    "README.md",
+    "icon.png"
+  ]
+}
