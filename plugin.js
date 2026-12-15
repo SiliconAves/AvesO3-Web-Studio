@@ -4,6 +4,8 @@ CrossPoint.registerPlugin((container, api) => {
     const ICON_FILE = "icon.png";
     const SEARCHES_PATH = "/.crosspoint/ao3_saved_searches.json";
     const TAGS_TSV_PATH = "/.crosspoint/ao3_tag_text.tsv";
+    const FANDOM_COVERS_PATH = "/.crosspoint/ao3_fandom_covers.json";
+    const FANDOM_COVERS_DIR = "/.fandom_covers";
     const MAX_ENTRIES = 128;
     const MAX_QUERY_BYTES = 31;
 
@@ -19,12 +21,19 @@ CrossPoint.registerPlugin((container, api) => {
     const scopeByValue = new Map(SCOPES.map((s) => [s.value, s]));
     const encoder = new TextEncoder();
 
+    // Saved Searches state
     let searches = [];
     let tagCatalog = [];
     let tagsLoaded = false;
     let tagLoadNote = "";
     let editingIndex = -1;
     let dirty = false;
+
+    // Fandom Icons state
+    let fandomCovers = {}; // { normalizedFandomKey: "filename.bmp" }
+    let sourceImage = null;
+    let lastBmpBytes = null;
+    let filenameManuallyEdited = false;
 
     function pluginAssetUrl(filename) {
       try {
@@ -49,13 +58,38 @@ CrossPoint.registerPlugin((container, api) => {
       return out;
     }
 
-    function toBase64Utf8(str) {
-      const bytes = encoder.encode(str);
+    function bytesToBase64(bytes) {
       let bin = "";
-      for (let i = 0; i < bytes.length; i++) {
-        bin += String.fromCharCode(bytes[i]);
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
       }
       return btoa(bin);
+    }
+
+    function toBase64Utf8(str) {
+      return bytesToBase64(encoder.encode(str));
+    }
+
+    function normalizeFandomKey(str) {
+      return String(str || "").trim().replace(/\s+/g, " ").toLowerCase();
+    }
+
+    function slugifyBmpFilename(fandom) {
+      const base = String(fandom || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 48);
+      return `${base || "fandom_icon"}.bmp`;
+    }
+
+    function sanitizeBmpFilename(name) {
+      let clean = String(name || "").trim().replace(/[\\/]+/g, "_").replace(/[^a-zA-Z0-9._-]/g, "_");
+      if (!clean) clean = "fandom_icon.bmp";
+      if (!clean.toLowerCase().endsWith(".bmp")) clean += ".bmp";
+      return clean;
     }
 
     function sortSearches(list) {
@@ -85,6 +119,51 @@ CrossPoint.registerPlugin((container, api) => {
       return sortSearches(out);
     }
 
+    // Encode a 1-bit bitmask (1 = black ink, 0 = white background) into an uncompressed 1-bit Windows BMP
+    function encode1BitBmp(width, height, inkMask) {
+      const rowStride = Math.floor((width + 31) / 32) * 4;
+      const pixelArraySize = rowStride * height;
+      const pixelOffset = 62; // 14 (BITMAPFILEHEADER) + 40 (BITMAPINFOHEADER) + 8 (2-color palette)
+      const fileSize = pixelOffset + pixelArraySize;
+      const buf = new Uint8Array(fileSize);
+      const view = new DataView(buf.buffer);
+
+      // BITMAPFILEHEADER
+      buf[0] = 0x42; // 'B'
+      buf[1] = 0x4d; // 'M'
+      view.setUint32(2, fileSize, true);
+      view.setUint32(10, pixelOffset, true);
+
+      // BITMAPINFOHEADER
+      view.setUint32(14, 40, true);
+      view.setInt32(18, width, true);
+      view.setInt32(22, height, true); // positive = bottom-up rows
+      view.setUint16(26, 1, true);
+      view.setUint16(28, 1, true); // 1 bpp
+      view.setUint32(30, 0, true); // BI_RGB (uncompressed)
+      view.setUint32(34, pixelArraySize, true);
+      view.setInt32(38, 2835, true);
+      view.setInt32(42, 2835, true);
+      view.setUint32(46, 2, true);
+      view.setUint32(50, 2, true);
+
+      // Palette: index 0 = black (0x00000000), index 1 = white (0x00FFFFFF)
+      buf[54] = 0x00; buf[55] = 0x00; buf[56] = 0x00; buf[57] = 0x00;
+      buf[58] = 0xff; buf[59] = 0xff; buf[60] = 0xff; buf[61] = 0x00;
+
+      for (let y = 0; y < height; y++) {
+        const bmpRow = height - 1 - y;
+        const rowStart = pixelOffset + bmpRow * rowStride;
+        for (let x = 0; x < width; x++) {
+          const isInk = inkMask[y * width + x] === 1;
+          if (!isInk) {
+            buf[rowStart + (x >> 3)] |= 1 << (7 - (x & 7));
+          }
+        }
+      }
+      return buf;
+    }
+
     const style = document.createElement("style");
     style.textContent = `
       .ao3s-wrap {
@@ -100,7 +179,7 @@ CrossPoint.registerPlugin((container, api) => {
         --ao3s-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 18px;
         font-family: var(--ao3s-ui-font);
       }
 
@@ -136,7 +215,6 @@ CrossPoint.registerPlugin((container, api) => {
         align-items: center;
         gap: 12px;
         padding-bottom: 14px;
-        margin-bottom: 2px;
         border-bottom: 2px solid var(--ao3s-header-border);
       }
       .ao3s-icon {
@@ -183,19 +261,64 @@ CrossPoint.registerPlugin((container, api) => {
         font-weight: 700;
       }
 
-      /* Section Wrapper & Heading */
-      .ao3s-section {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
+      /* Collapsible Dropdown Sections (borderless, divider only) */
+      .ao3s-card {
+        border: none !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
       }
-      .ao3s-section-title {
-        margin: 0;
+      .ao3s-card + .ao3s-card {
+        padding-top: 14px;
+        border-top: 1px solid #8884 !important;
+      }
+      .ao3s-card-summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 4px 0;
+        background: transparent !important;
+        cursor: pointer;
+        user-select: none;
+      }
+      .ao3s-card-summary::-webkit-details-marker {
+        display: none;
+      }
+      .ao3s-card-head {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .ao3s-chevron {
+        flex: 0 0 auto;
+        color: var(--ao3s-accent-text);
+        transition: transform 0.15s ease;
+      }
+      .ao3s-card[open] .ao3s-chevron {
+        transform: rotate(90deg);
+      }
+      .ao3s-card-title {
         font-family: var(--ao3s-title-font);
         font-size: 16px;
         font-weight: 700;
         color: var(--ao3s-accent-text);
         letter-spacing: 0.2px;
+      }
+      .ao3s-card-sub {
+        font-size: 11px;
+        opacity: 0.7;
+        white-space: nowrap;
+      }
+      .ao3s-card-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 10px 0 2px;
+        border: none !important;
+        background: transparent !important;
       }
 
       /* Responsive Single-Line Toolbar */
@@ -214,7 +337,8 @@ CrossPoint.registerPlugin((container, api) => {
         flex: 1 1 205px;
         min-width: 0;
       }
-      .ao3s-scope {
+      .ao3s-scope,
+      .ao3s-select {
         flex: 0 0 auto !important;
         width: auto !important;
         min-width: 0 !important;
@@ -238,7 +362,8 @@ CrossPoint.registerPlugin((container, api) => {
         cursor: pointer;
         box-sizing: border-box;
       }
-      .ao3s-scope:focus {
+      .ao3s-scope:focus,
+      .ao3s-select:focus {
         outline: none;
         border-color: var(--ao3s-accent-text);
       }
@@ -261,6 +386,9 @@ CrossPoint.registerPlugin((container, api) => {
         color: inherit;
         font-size: 14px !important;
         box-sizing: border-box;
+      }
+      .ao3s-input.plain {
+        padding-right: 10px !important;
       }
       .ao3s-input:focus {
         outline: none;
@@ -291,6 +419,8 @@ CrossPoint.registerPlugin((container, api) => {
 
       /* Compact Buttons */
       .ao3s-btn {
+        position: static !important;
+        z-index: auto !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
@@ -318,18 +448,14 @@ CrossPoint.registerPlugin((container, api) => {
         opacity: 0.42;
         cursor: not-allowed;
       }
-      .ao3s-btn.brand,
-      .ao3s-btn.save:not(:disabled) {
-        background: var(--ao3s-brand);
-        color: #fff;
+      .ao3s-btn.brand {
+        background: var(--ao3s-brand) !important;
+        border-color: var(--ao3s-brand) !important;
+        color: #fff !important;
       }
-      .ao3s-btn.brand:hover:not(:disabled),
-      .ao3s-btn.save:hover:not(:disabled) {
-        background: var(--ao3s-brand-hover);
-      }
-      .ao3s-btn.save:disabled {
-        background: #64748b;
-        color: #fff;
+      .ao3s-btn.brand:hover:not(:disabled) {
+        background: var(--ao3s-brand-hover) !important;
+        border-color: var(--ao3s-brand-hover) !important;
       }
       .ao3s-btn.io {
         background: #8882;
@@ -504,6 +630,119 @@ CrossPoint.registerPlugin((container, api) => {
         gap: 6px;
         flex-wrap: wrap;
       }
+
+      /* Fandom Icon Converter */
+      .ao3s-conv-box {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .ao3s-conv-top {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .ao3s-prev-col {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex: 0 0 auto;
+      }
+      .ao3s-prev-col .ao3s-btn {
+        width: 100% !important;
+      }
+      .ao3s-previews {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .ao3s-prev-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+      }
+      .ao3s-prev-frame {
+        width: 80px;
+        height: 80px;
+        border-radius: 6px;
+        border: 1px solid #8885;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .ao3s-prev-frame.light { background: #ffffff; }
+      .ao3s-prev-frame.dark  { background: #111827; }
+      .ao3s-prev-frame canvas {
+        width: 80px;
+        height: 80px;
+        image-rendering: pixelated;
+        display: block;
+      }
+      .ao3s-prev-label {
+        font-size: 10px;
+        opacity: 0.75;
+      }
+      .ao3s-conv-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1 1 190px;
+        min-width: 0;
+        font-size: 12px;
+      }
+      .ao3s-ctrl-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+      }
+      .ao3s-conv-controls label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        cursor: pointer;
+        user-select: none;
+        white-space: nowrap;
+      }
+      .ao3s-range {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin: 0 !important;
+        accent-color: var(--ao3s-brand);
+      }
+      .ao3s-assign-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .ao3s-assign-fandom {
+        flex: 2 1 170px;
+        min-width: 140px;
+      }
+      .ao3s-assign-file {
+        flex: 1 1 130px;
+        min-width: 120px;
+      }
+      .ao3s-thumb {
+        width: 24px;
+        height: 24px;
+        border-radius: 4px;
+        border: 1px solid #8885;
+        background: #fff;
+        object-fit: contain;
+        image-rendering: pixelated;
+        flex: 0 0 24px;
+      }
+      .ao3s-file-tag {
+        font-size: 11px;
+        opacity: 0.7;
+        margin-left: auto;
+        white-space: nowrap;
+      }
     `;
     container.appendChild(style);
 
@@ -539,15 +778,42 @@ CrossPoint.registerPlugin((container, api) => {
     titleEl.append(titleBrand, titleAccent);
     header.append(iconImg, titleEl);
 
-    // Section: Saved Searches
-    const savedSearchesSection = document.createElement("section");
-    savedSearchesSection.className = "ao3s-section";
+    function createDropdownCard(titleText, subtitleText = "", isOpen = false) {
+      const details = document.createElement("details");
+      details.className = "ao3s-card";
+      if (isOpen) details.open = true;
 
-    const sectionTitle = document.createElement("h4");
-    sectionTitle.className = "ao3s-section-title";
-    sectionTitle.textContent = "Saved Searches";
+      const summary = document.createElement("summary");
+      summary.className = "ao3s-card-summary";
 
-    // Responsive Toolbar: [Scope + Search] + [Add / Cancel]
+      const left = document.createElement("span");
+      left.className = "ao3s-card-head";
+      left.innerHTML = `<svg class="ao3s-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
+
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "ao3s-card-title";
+      titleSpan.textContent = titleText;
+      left.appendChild(titleSpan);
+      summary.appendChild(left);
+
+      if (subtitleText) {
+        const subSpan = document.createElement("span");
+        subSpan.className = "ao3s-card-sub";
+        subSpan.textContent = subtitleText;
+        summary.appendChild(subSpan);
+      }
+
+      const body = document.createElement("div");
+      body.className = "ao3s-card-body";
+      details.append(summary, body);
+      return { details, body };
+    }
+
+    // =========================================================================
+    // SECTION 1: SAVED SEARCHES
+    // =========================================================================
+    const searchesCard = createDropdownCard("Saved Searches Editor", "", false);
+
     const toolbar = document.createElement("div");
     toolbar.className = "ao3s-toolbar";
 
@@ -641,14 +907,162 @@ CrossPoint.registerPlugin((container, api) => {
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
-    saveBtn.className = "ao3s-btn save";
+    saveBtn.className = "ao3s-btn brand";
     saveBtn.textContent = "Save to Reader";
 
     footer.append(leftActions, saveBtn);
-    savedSearchesSection.append(sectionTitle, toolbar, suggestBox, metaBar, listEl, statusEl, footer);
-    root.append(header, savedSearchesSection);
+    searchesCard.body.append(toolbar, suggestBox, metaBar, listEl, statusEl, footer);
+
+    // =========================================================================
+    // SECTION 2: FANDOM ICONS (1-BIT BMP CONVERTER & ASSIGNMENT)
+    // =========================================================================
+    const iconsCard = createDropdownCard("Fandom Icons Manager", "80 x 80 1-bit .bmp", false);
+
+    const convBox = document.createElement("div");
+    convBox.className = "ao3s-conv-box";
+
+    const convTop = document.createElement("div");
+    convTop.className = "ao3s-conv-top";
+
+    // Left column: Dual 80×80 previews + Choose Image button below
+    const prevCol = document.createElement("div");
+    prevCol.className = "ao3s-prev-col";
+
+    const previews = document.createElement("div");
+    previews.className = "ao3s-previews";
+
+    const lightCard = document.createElement("div");
+    lightCard.className = "ao3s-prev-card";
+    const lightFrame = document.createElement("div");
+    lightFrame.className = "ao3s-prev-frame light";
+    const lightCanvas = document.createElement("canvas");
+    lightCanvas.width = 80;
+    lightCanvas.height = 80;
+    lightFrame.appendChild(lightCanvas);
+    const lightLabel = document.createElement("span");
+    lightLabel.className = "ao3s-prev-label";
+    lightLabel.textContent = "Light";
+    lightCard.append(lightFrame, lightLabel);
+
+    const darkCard = document.createElement("div");
+    darkCard.className = "ao3s-prev-card";
+    const darkFrame = document.createElement("div");
+    darkFrame.className = "ao3s-prev-frame dark";
+    const darkCanvas = document.createElement("canvas");
+    darkCanvas.width = 80;
+    darkCanvas.height = 80;
+    darkFrame.appendChild(darkCanvas);
+    const darkLabel = document.createElement("span");
+    darkLabel.className = "ao3s-prev-label";
+    darkLabel.textContent = "Dark";
+    darkCard.append(darkFrame, darkLabel);
+
+    previews.append(lightCard, darkCard);
+
+    const pickImgBtn = document.createElement("button");
+    pickImgBtn.type = "button";
+    pickImgBtn.className = "ao3s-btn io";
+    pickImgBtn.textContent = "Choose Image";
+
+    const imgFileInput = document.createElement("input");
+    imgFileInput.type = "file";
+    imgFileInput.accept = "image/*";
+    imgFileInput.hidden = true;
+
+    prevCol.append(previews, pickImgBtn, imgFileInput);
+
+    // Two-line controls: [Threshold/Dither + Invert] above [Cutoff slider]
+    const convControls = document.createElement("div");
+    convControls.className = "ao3s-conv-controls";
+
+    const modeRow = document.createElement("div");
+    modeRow.className = "ao3s-ctrl-row";
+
+    const modeSelect = document.createElement("select");
+    modeSelect.className = "ao3s-select";
+    for (const [val, label] of [["threshold", "Threshold"], ["dither", "Dither"]]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      modeSelect.appendChild(opt);
+    }
+
+    const invertLabel = document.createElement("label");
+    const invertCheck = document.createElement("input");
+    invertCheck.type = "checkbox";
+    invertLabel.append(invertCheck, document.createTextNode("Invert"));
+
+    modeRow.append(modeSelect, invertLabel);
+
+    const cutoffRow = document.createElement("div");
+    cutoffRow.className = "ao3s-ctrl-row";
+
+    const threshLabel = document.createElement("span");
+    threshLabel.textContent = "Cutoff:";
+
+    const threshSlider = document.createElement("input");
+    threshSlider.type = "range";
+    threshSlider.className = "ao3s-range";
+    threshSlider.min = "16";
+    threshSlider.max = "240";
+    threshSlider.value = "128";
+
+    cutoffRow.append(threshLabel, threshSlider);
+    convControls.append(modeRow, cutoffRow);
+    convTop.append(prevCol, convControls);
+
+    // Assign & Save Row
+    const assignRow = document.createElement("div");
+    assignRow.className = "ao3s-assign-row";
+
+    const fandomInput = document.createElement("input");
+    fandomInput.type = "text";
+    fandomInput.className = "ao3s-input plain ao3s-assign-fandom";
+    fandomInput.placeholder = "Fandom name (e.g. Star Wars)...";
+
+    const bmpNameInput = document.createElement("input");
+    bmpNameInput.type = "text";
+    bmpNameInput.className = "ao3s-input plain ao3s-assign-file";
+    bmpNameInput.placeholder = "icon_name.bmp";
+
+    const downloadBmpBtn = document.createElement("button");
+    downloadBmpBtn.type = "button";
+    downloadBmpBtn.className = "ao3s-btn io";
+    downloadBmpBtn.textContent = "Download .bmp";
+    downloadBmpBtn.disabled = true;
+
+    const saveIconBtn = document.createElement("button");
+    saveIconBtn.type = "button";
+    saveIconBtn.className = "ao3s-btn brand";
+    saveIconBtn.textContent = "Save & Assign";
+    saveIconBtn.disabled = true;
+
+    assignRow.append(fandomInput, bmpNameInput, downloadBmpBtn, saveIconBtn);
+    convBox.append(convTop, assignRow);
+
+    const iconsMetaBar = document.createElement("div");
+    iconsMetaBar.className = "ao3s-meta";
+    const iconsCountLabel = document.createElement("span");
+    const iconsReloadBtn = document.createElement("button");
+    iconsReloadBtn.type = "button";
+    iconsReloadBtn.className = "ao3s-btn io";
+    iconsReloadBtn.textContent = "Reload Icons";
+    iconsMetaBar.append(iconsCountLabel, iconsReloadBtn);
+
+    const iconsListEl = document.createElement("div");
+    iconsListEl.className = "ao3s-list";
+
+    const iconsStatusEl = document.createElement("div");
+    iconsStatusEl.className = "ao3s-status";
+
+    iconsCard.body.append(convBox, iconsMetaBar, iconsListEl, iconsStatusEl);
+
+    root.append(header, searchesCard.details, iconsCard.details);
     container.appendChild(root);
 
+    // =========================================================================
+    // SAVED SEARCHES LOGIC
+    // =========================================================================
     function setStatus(msg, kind = "") {
       statusEl.textContent = msg;
       statusEl.className = kind ? `ao3s-status ${kind}` : "ao3s-status";
@@ -879,7 +1293,6 @@ CrossPoint.registerPlugin((container, api) => {
           const key = line.slice(0, firstTab);
           const rest = line.slice(firstTab + 1);
           const secondTab = rest.indexOf("\t");
-          // Support both 2-column (id\ttags) and 3-column (id\tfandom\ttags) TSV formats
           const tagPayload = secondTab !== -1
             ? `${rest.slice(0, secondTab)},${rest.slice(secondTab + 1)}`
             : rest;
@@ -924,6 +1337,295 @@ CrossPoint.registerPlugin((container, api) => {
       }
     }
 
+    // =========================================================================
+    // FANDOM ICONS CONVERTER & ASSIGNMENT LOGIC
+    // =========================================================================
+    function setIconsStatus(msg, kind = "") {
+      iconsStatusEl.textContent = msg;
+      iconsStatusEl.className = kind ? `ao3s-status ${kind}` : "ao3s-status";
+    }
+
+    function drawPlaceholderPreviews() {
+      for (const [canvas, fg, bg] of [[lightCanvas, "#94a3b8", "#ffffff"], [darkCanvas, "#64748b", "#111827"]]) {
+        canvas.width = 80;
+        canvas.height = 80;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, 80, 80);
+        ctx.strokeStyle = fg;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(10.5, 10.5, 59, 59);
+        ctx.setLineDash([]);
+        ctx.fillStyle = fg;
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("80×80", 40, 40);
+      }
+    }
+
+    function rebuildIconPreview() {
+      if (!sourceImage) {
+        lastBmpBytes = null;
+        downloadBmpBtn.disabled = true;
+        saveIconBtn.disabled = true;
+        drawPlaceholderPreviews();
+        return;
+      }
+
+      const size = 80;
+      const mode = modeSelect.value;
+      const threshold = Number(threshSlider.value) || 128;
+      const invert = invertCheck.checked;
+
+      const work = document.createElement("canvas");
+      work.width = size;
+      work.height = size;
+      const wctx = work.getContext("2d");
+      wctx.clearRect(0, 0, size, size);
+      wctx.imageSmoothingEnabled = true;
+      wctx.imageSmoothingQuality = "high";
+
+      const sw = sourceImage.naturalWidth || sourceImage.width || size;
+      const sh = sourceImage.naturalHeight || sourceImage.height || size;
+      const scale = Math.min(size / sw, size / sh);
+      const dw = sw * scale;
+      const dh = sh * scale;
+      const dx = (size - dw) / 2;
+      const dy = (size - dh) / 2;
+      wctx.drawImage(sourceImage, dx, dy, dw, dh);
+
+      const imgData = wctx.getImageData(0, 0, size, size).data;
+      const count = size * size;
+      const lum = new Float32Array(count);
+      const opaque = new Uint8Array(count);
+
+      for (let i = 0; i < count; i++) {
+        const p = i * 4;
+        if (imgData[p + 3] >= 128) {
+          opaque[i] = 1;
+          const rawLum = 0.299 * imgData[p] + 0.587 * imgData[p + 1] + 0.114 * imgData[p + 2];
+          lum[i] = invert ? 255 - rawLum : rawLum;
+        } else {
+          opaque[i] = 0;
+          lum[i] = 255;
+        }
+      }
+
+      const inkMask = new Uint8Array(count);
+      if (mode === "dither") {
+        // Atkinson dithering preserves crisp e-ink contrast
+        const bias = threshold - 128;
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const idx = y * size + x;
+            if (!opaque[idx]) continue;
+            const oldVal = lum[idx];
+            const newVal = oldVal - bias < 128 ? 0 : 255;
+            inkMask[idx] = newVal === 0 ? 1 : 0;
+            const err = (oldVal - newVal) / 8;
+            if (x + 1 < size && opaque[idx + 1]) lum[idx + 1] += err;
+            if (x + 2 < size && opaque[idx + 2]) lum[idx + 2] += err;
+            if (y + 1 < size) {
+              if (x - 1 >= 0 && opaque[idx + size - 1]) lum[idx + size - 1] += err;
+              if (opaque[idx + size]) lum[idx + size] += err;
+              if (x + 1 < size && opaque[idx + size + 1]) lum[idx + size + 1] += err;
+            }
+            if (y + 2 < size && opaque[idx + size * 2]) lum[idx + size * 2] += err;
+          }
+        }
+      } else {
+        for (let i = 0; i < count; i++) {
+          if (opaque[i] && lum[i] < threshold) {
+            inkMask[i] = 1;
+          }
+        }
+      }
+
+      lastBmpBytes = encode1BitBmp(size, size, inkMask);
+      downloadBmpBtn.disabled = false;
+      saveIconBtn.disabled = false;
+
+      // Render both Light (black=false) and Dark (black=true) stencil previews
+      for (const [canvas, isDark] of [[lightCanvas, false], [darkCanvas, true]]) {
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        const out = ctx.createImageData(size, size);
+        const bgR = isDark ? 17 : 255, bgG = isDark ? 24 : 255, bgB = isDark ? 39 : 255;
+        const fgR = isDark ? 255 : 0, fgG = isDark ? 255 : 0, fgB = isDark ? 255 : 0;
+        for (let i = 0; i < count; i++) {
+          const p = i * 4;
+          const ink = inkMask[i] === 1;
+          out.data[p] = ink ? fgR : bgR;
+          out.data[p + 1] = ink ? fgG : bgG;
+          out.data[p + 2] = ink ? fgB : bgB;
+          out.data[p + 3] = 255;
+        }
+        ctx.putImageData(out, 0, 0);
+      }
+    }
+
+    function loadImageFromFile(file) {
+      if (!file || !file.type.startsWith("image/")) {
+        setIconsStatus("Please choose a valid image file.", "err");
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        sourceImage = img;
+        if (!filenameManuallyEdited && !bmpNameInput.value.trim()) {
+          const baseName = file.name.replace(/\.[^.]+$/, "");
+          bmpNameInput.value = slugifyBmpFilename(baseName);
+        }
+        rebuildIconPreview();
+        setIconsStatus(`Loaded ${img.naturalWidth}×${img.naturalHeight} image (${lastBmpBytes.length} B .bmp).`);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        setIconsStatus("Could not decode the selected image.", "err");
+      };
+      img.src = url;
+    }
+
+    function renderFandomCoversList() {
+      iconsListEl.replaceChildren();
+      const keys = Object.keys(fandomCovers).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+      iconsCountLabel.textContent = `${keys.length} assigned fandom icon(s)`;
+
+      if (keys.length === 0) {
+        const empty = document.createElement("div");
+        empty.style.opacity = "0.7";
+        empty.style.fontSize = "13px";
+        empty.textContent = "No fandom icons assigned yet. Convert an image above and assign it to a fandom.";
+        iconsListEl.appendChild(empty);
+        return;
+      }
+
+      for (const fandomKey of keys) {
+        const filename = fandomCovers[fandomKey];
+        const row = document.createElement("div");
+        row.className = "ao3s-row";
+
+        const main = document.createElement("div");
+        main.className = "ao3s-row-main";
+
+        const thumb = document.createElement("img");
+        thumb.className = "ao3s-thumb";
+        thumb.alt = fandomKey;
+        thumb.src = `/download?path=${encodeURIComponent(`${FANDOM_COVERS_DIR}/${filename}`)}&t=${Date.now()}`;
+        thumb.addEventListener("error", () => {
+          thumb.style.visibility = "hidden";
+        });
+
+        const text = document.createElement("span");
+        text.className = "ao3s-query";
+        text.textContent = fandomKey;
+
+        const fileTag = document.createElement("span");
+        fileTag.className = "ao3s-file-tag";
+        fileTag.textContent = filename;
+
+        main.append(thumb, text, fileTag);
+        main.addEventListener("click", () => {
+          fandomInput.value = fandomKey;
+          bmpNameInput.value = filename;
+          filenameManuallyEdited = true;
+          fandomInput.focus();
+          setIconsStatus(`Selected "${fandomKey}" (${filename}).`);
+        });
+
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "ao3s-del";
+        del.title = "Unassign fandom icon";
+        del.setAttribute("aria-label", "Unassign");
+        del.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        del.addEventListener("click", async () => {
+          delete fandomCovers[fandomKey];
+          renderFandomCoversList();
+          try {
+            const payload = JSON.stringify(fandomCovers, null, 2) + "\n";
+            await api.writeFile(FANDOM_COVERS_PATH, toBase64Utf8(payload));
+            setIconsStatus(`Unassigned icon for "${fandomKey}".`, "ok");
+          } catch (err) {
+            setIconsStatus(`Failed to update mapping: ${err.message || err}`, "err");
+          }
+        });
+
+        row.append(main, del);
+        iconsListEl.appendChild(row);
+      }
+    }
+
+    async function loadFandomCovers() {
+      setIconsStatus("Loading fandom icon mappings...");
+      try {
+        const res = await fetch(`/download?path=${encodeURIComponent(FANDOM_COVERS_PATH)}`, { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          const cleaned = {};
+          if (data && typeof data === "object" && !Array.isArray(data)) {
+            for (const [k, v] of Object.entries(data)) {
+              const nk = normalizeFandomKey(k);
+              if (nk && typeof v === "string" && v.trim()) {
+                cleaned[nk] = v.trim();
+              }
+            }
+          }
+          fandomCovers = cleaned;
+          renderFandomCoversList();
+          setIconsStatus(`Loaded ${Object.keys(fandomCovers).length} fandom icon mapping(s).`, "ok");
+        } else if (res.status === 404) {
+          fandomCovers = {};
+          renderFandomCoversList();
+          setIconsStatus("No ao3_fandom_covers.json on device yet.");
+        } else {
+          fandomCovers = {};
+          renderFandomCoversList();
+          setIconsStatus(`Could not read ${FANDOM_COVERS_PATH} (HTTP ${res.status}).`, "err");
+        }
+      } catch (err) {
+        setIconsStatus(`Load error: ${err.message}`, "err");
+      }
+    }
+
+    async function saveAndAssignIcon() {
+      if (!lastBmpBytes) {
+        setIconsStatus("Choose an image to convert first.", "err");
+        return;
+      }
+      const fandomKey = normalizeFandomKey(fandomInput.value);
+      if (!fandomKey) {
+        setIconsStatus("Enter a fandom name first.", "err");
+        fandomInput.focus();
+        return;
+      }
+
+      const filename = sanitizeBmpFilename(bmpNameInput.value || slugifyBmpFilename(fandomKey));
+      bmpNameInput.value = filename;
+
+      saveIconBtn.disabled = true;
+      setIconsStatus(`Uploading ${filename} and updating mapping...`);
+      try {
+        await api.writeFile(`${FANDOM_COVERS_DIR}/${filename}`, bytesToBase64(lastBmpBytes));
+        fandomCovers[fandomKey] = filename;
+        const mapPayload = JSON.stringify(fandomCovers, null, 2) + "\n";
+        await api.writeFile(FANDOM_COVERS_PATH, toBase64Utf8(mapPayload));
+        renderFandomCoversList();
+        setIconsStatus(`Assigned ${filename} to "${fandomKey}".`, "ok");
+      } catch (err) {
+        setIconsStatus(`Save failed: ${err.message || err}`, "err");
+      } finally {
+        saveIconBtn.disabled = !lastBmpBytes;
+      }
+    }
+
+    // =========================================================================
+    // EVENT WIRING
+    // =========================================================================
     queryInput.addEventListener("input", () => {
       updateByteCounter();
       renderSuggestions();
@@ -973,8 +1675,58 @@ CrossPoint.registerPlugin((container, api) => {
       }
     });
 
+    // Fandom Icon Converter events
+    pickImgBtn.addEventListener("click", () => imgFileInput.click());
+    imgFileInput.addEventListener("change", () => {
+      const file = imgFileInput.files && imgFileInput.files[0];
+      imgFileInput.value = "";
+      if (file) loadImageFromFile(file);
+    });
+    convBox.addEventListener("paste", (e) => {
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) loadImageFromFile(file);
+          break;
+        }
+      }
+    });
+
+    modeSelect.addEventListener("change", rebuildIconPreview);
+    threshSlider.addEventListener("input", rebuildIconPreview);
+    invertCheck.addEventListener("change", rebuildIconPreview);
+
+    fandomInput.addEventListener("input", () => {
+      if (!filenameManuallyEdited) {
+        bmpNameInput.value = fandomInput.value.trim() ? slugifyBmpFilename(fandomInput.value) : "";
+      }
+    });
+    bmpNameInput.addEventListener("input", () => {
+      filenameManuallyEdited = bmpNameInput.value.trim().length > 0;
+    });
+
+    downloadBmpBtn.addEventListener("click", () => {
+      if (!lastBmpBytes) return;
+      const filename = sanitizeBmpFilename(bmpNameInput.value || slugifyBmpFilename(fandomInput.value));
+      const blob = new Blob([lastBmpBytes], { type: "image/bmp" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    saveIconBtn.addEventListener("click", saveAndAssignIcon);
+    iconsReloadBtn.addEventListener("click", loadFandomCovers);
+
+    // Initial load
+    drawPlaceholderPreviews();
     loadSavedSearches();
     loadTagSuggestions();
+    loadFandomCovers();
   } catch (err) {
     const errBox = document.createElement("pre");
     errBox.style.cssText = "color:#dc2626;white-space:pre-wrap;font-size:12px;margin:0;";
