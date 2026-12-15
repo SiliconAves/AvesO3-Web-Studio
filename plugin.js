@@ -996,7 +996,7 @@ CrossPoint.registerPlugin((container, api) => {
     // =========================================================================
     // SECTION 2: FANDOM ICONS (1-BIT BMP CONVERTER & ASSIGNMENT)
     // =========================================================================
-    const iconsCard = createDropdownCard("Fandom Icons Generator", "", false);
+    const iconsCard = createDropdownCard("Fandom Icon Generator", "", false);
 
     const convBox = document.createElement("div");
     convBox.className = "ao3s-conv-box";
