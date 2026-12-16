@@ -11,6 +11,10 @@
   "files": [
     "manifest.json",
     "plugin.js",
+    "studio.css",
+    "utils.js",
+    "searches.js",
+    "fandom-icons.js",
     "icon.png",
     "README.md"
   ]
