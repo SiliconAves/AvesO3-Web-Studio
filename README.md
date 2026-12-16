@@ -40,7 +40,7 @@ Manage your AO3 saved searches and generate custom 1-bit fandom icons.
 
 AvesO3 Web Studio exposes a `window.AvesO3Studio.registerCard(...)` host API so community developers can add new collapsible cards without modifying core files.
 
-![Cards](docs\cards.png)
+![Cards](docs/cards.png)
 
 To install a stuidio add-on on your SD card, place it inside `/aveso3-studio-addons/` in either format:
 
