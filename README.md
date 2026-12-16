@@ -40,7 +40,7 @@ This is a **modular plugin**: read [`HOW_TO_BUILD_ADD_ONS.md`](HOW_TO_BUILD_ADD_
 
 AvesO3 Web Studio exposes a `window.AvesO3Studio.registerCard(...)` host API so community developers can add new collapsible cards without modifying core files.
 
-> The main advantages of building an add-on instead of a full plugin are mainly cosmetic and organizational, and it allows you to build single .js files and drop them in instead of a full plugin folder.
+> The main advantages of building an add-on instead of a full plugin are mainly cosmetic and organizational, and it allows you to build single .js files and drop them in instead of a full plugin folder. You can still build your own standalone plugin without issue.
 
 ![Cards](docs/cards.png)
 
