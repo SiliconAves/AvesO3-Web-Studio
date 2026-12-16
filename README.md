@@ -40,6 +40,8 @@ This is a **modular plugin**: read [`HOW_TO_BUILD_ADD_ONS.md`](HOW_TO_BUILD_ADD_
 
 AvesO3 Web Studio exposes a `window.AvesO3Studio.registerCard(...)` host API so community developers can add new collapsible cards without modifying core files.
 
+> The main advantages of building an add-on instead of a full plugin are mainly cosmetic and organizational, and it allows you to build single .js files and drop them in instead of a full plugin folder.
+
 ![Cards](docs/cards.png)
 
 To install a studio add-on on your SD card, place it inside `/plugins/aveso3-studio-addons/` (or `/.crosspoint/plugins/aveso3-studio-addons/`) in either format:
