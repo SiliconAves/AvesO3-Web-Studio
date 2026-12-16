@@ -4,7 +4,7 @@ AvesO3 Web Studio
 
 Manage your AO3 saved searches and generate 1-bit fandom icons.
 
- This is a modular plugin: read HOW-TO-BUILD-ADDONS.md and build your own addons!
+This is a modular plugin: read HOW_TO_BUILD_ADD_ONS.md in the repository to build your own add-ons.
 
 How to use:
 1. Enable Plugins in Settings > Connectivity > Plugins.
@@ -25,5 +25,5 @@ Fandom Icon Generator:
 - Browse all .bmp files in /.fandom_covers in a 3-column grid and use each card's dropdown to assign, reassign, or unassign its fandom.
 
 Community Add-ons:
-- Drop add-ons into /aveso3-studio-addons/ on the SD card to add new cards automatically.
-- Supports single files (/aveso3-studio-addons/aveso3-studio-<feature>.js) and folders (/aveso3-studio-addons/<folder>/addon.js).
+- Drop add-ons into /plugins/aveso3-studio-addons/ (or /.crosspoint/plugins/aveso3-studio-addons/) on the SD card to add new cards automatically.
+- Supports single files (/plugins/aveso3-studio-addons/aveso3-studio-<feature>.js) and folders (/plugins/aveso3-studio-addons/<folder>/addon.js).

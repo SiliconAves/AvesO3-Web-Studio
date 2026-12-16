@@ -2,9 +2,9 @@
 
 > **For AvesO3 firmware only.** Built for the AvesO3 CrossPoint fork using CrossPoint's browser plugin API.
 
-Manage your AO3 saved searches and generate custom 1-bit fandom icons. 
+Manage your AO3 saved searches and generate custom 1-bit fandom icons.
 
- This is a **modular plugin**: read HOW-TO-BUILD-ADDONS.md and build your own addons!
+This is a **modular plugin**: read [`HOW_TO_BUILD_ADD_ONS.md`](HOW_TO_BUILD_ADD_ONS.md) and build your own add-ons.
 
 ## Setup & Access
 
@@ -42,20 +42,21 @@ AvesO3 Web Studio exposes a `window.AvesO3Studio.registerCard(...)` host API so 
 
 ![Cards](docs/cards.png)
 
-To install a stuidio add-on on your SD card, place it inside `/aveso3-studio-addons/` in either format:
+To install a studio add-on on your SD card, place it inside `/plugins/aveso3-studio-addons/` (or `/.crosspoint/plugins/aveso3-studio-addons/`) in either format:
 
-- **Single-file add-on:** `/aveso3-studio-addons/aveso3-studio-<feature>.js`
-- **Multi-file folder add-on:** `/aveso3-studio-addons/<addon-folder>/addon.js`
+- **Single-file add-on:** `/plugins/aveso3-studio-addons/aveso3-studio-<feature>.js`
+- **Multi-file folder add-on:** `/plugins/aveso3-studio-addons/<addon-folder>/addon.js`
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full add-on developer guide and starter templates.
+See [`HOW_TO_BUILD_ADD_ONS.md`](HOW_TO_BUILD_ADD_ONS.md) for the full add-on developer guide and starter templates.
 
 ## Repository Structure
 
 ```text
 aveso3-studio/
 ├── README.md
-├── CONTRIBUTING.md
+├── HOW_TO_BUILD_ADD_ONS.md
 ├── docs/
+│   ├── cards.png
 │   ├── saved-searches.png
 │   ├── tag-suggestions.png
 │   └── fandom-icons.png
@@ -68,3 +69,4 @@ aveso3-studio/
     ├── fandom-icons.js    # Fandom Icon Generator & grid card
     ├── icon.png
     └── README.md          # Plain-text on-reader documentation
+```
