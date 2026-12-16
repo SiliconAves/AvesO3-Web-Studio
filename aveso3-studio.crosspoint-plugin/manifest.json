@@ -1,0 +1,17 @@
+{
+  "name": "aveso3-studio",
+  "title": "AvesO3 Web Studio",
+  "description": "For the AvesO3 CrossPoint fork: manage AO3 saved searches, and generate 1-bit fandom icons from your browser.",
+  "author": "SiliconAves",
+  "version": "1.0.0",
+  "compatibility": {
+    "firmware_family": ["crosspoint"],
+    "plugin_api_min": 1
+  },
+  "files": [
+    "manifest.json",
+    "plugin.js",
+    "icon.png",
+    "README.md"
+  ]
+}
