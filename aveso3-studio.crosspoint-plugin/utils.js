@@ -16,15 +16,16 @@ export const PATHS = {
    };
 
 export const MAX_ENTRIES = 128;
-export const MAX_QUERY_BYTES = 31;
+// Largest query buffer: char query[64] = 63 bytes + NUL. Per-scope caps are in SCOPES below.
+export const MAX_QUERY_BYTES = 63;
 
 // Badge colors: Tags (soft red), Author (green), Series (amber-gold), Title (soft light blue), All (grey)
 export const SCOPES = [
-  { value: 4, label: "Tags",   rank: 0, key: "tags" },
-  { value: 2, label: "Author", rank: 1, key: "author" },
-  { value: 3, label: "Series", rank: 2, key: "series" },
-  { value: 1, label: "Title",  rank: 3, key: "title" },
-  { value: 0, label: "All",    rank: 4, key: "all" }
+  { value: 4, label: "Tags",   rank: 0, key: "tags",   maxBytes: 63 },
+  { value: 2, label: "Author", rank: 1, key: "author", maxBytes: 31 },
+  { value: 3, label: "Series", rank: 2, key: "series", maxBytes: 31 },
+  { value: 1, label: "Title",  rank: 3, key: "title",  maxBytes: 63 },
+  { value: 0, label: "All",    rank: 4, key: "all",    maxBytes: 63 }
 ];
 
 const encoder = new TextEncoder();

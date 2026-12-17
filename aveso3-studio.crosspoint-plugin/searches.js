@@ -12,6 +12,12 @@ export function mountSearches(body, ctx) {
 
   const scopeByValue = new Map(SCOPES.map((s) => [s.value, s]));
 
+  // Per-scope byte cap (All/Title/Tags 63, Author/Series 31)
+  function maxBytesFor(scope) {
+    const meta = scopeByValue.get(Number(scope));
+    return meta && meta.maxBytes ? meta.maxBytes : MAX_QUERY_BYTES;
+  }
+
   // Saved Searches state
   let searches = [];
   let tagCatalog = [];
@@ -35,9 +41,9 @@ export function mountSearches(body, ctx) {
     const out = [];
     for (const item of raw.searches) {
       if (!item || typeof item.query !== "string") continue;
-      const trimmed = truncateUtf8Bytes(item.query.trim(), MAX_QUERY_BYTES);
-      if (!trimmed) continue;
       const scope = Number.isFinite(Number(item.scope)) ? ((Number(item.scope) % 5) + 5) % 5 : 0;
+      const trimmed = truncateUtf8Bytes(item.query.trim(), maxBytesFor(scope));
+      if (!trimmed) continue;
       const key = `${scope}:${trimmed.toLowerCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -73,7 +79,7 @@ export function mountSearches(body, ctx) {
 
   const byteCounter = document.createElement("span");
   byteCounter.className = "ao3s-bytes";
-  byteCounter.textContent = "0/31";
+  byteCounter.textContent = "0/63";
 
   inputBox.append(queryInput, byteCounter);
   searchPair.append(scopeSelect, inputBox);
@@ -154,8 +160,9 @@ export function mountSearches(body, ctx) {
 
   function updateByteCounter() {
     const bytes = utf8ByteLength(queryInput.value);
-    byteCounter.textContent = `${bytes}/${MAX_QUERY_BYTES}`;
-    byteCounter.className = bytes > MAX_QUERY_BYTES ? "ao3s-bytes warn" : "ao3s-bytes";
+    const cap = maxBytesFor(scopeSelect.value);
+    byteCounter.textContent = `${bytes}/${cap}`;
+    byteCounter.className = bytes > cap ? "ao3s-bytes warn" : "ao3s-bytes";
   }
 
   function renderSuggestions() {
@@ -196,7 +203,7 @@ export function mountSearches(body, ctx) {
         if (Number(scopeSelect.value) === 0) {
           scopeSelect.value = "4";
         }
-        queryInput.value = item.tag;
+        queryInput.value = truncateUtf8Bytes(item.tag, maxBytesFor(scopeSelect.value));
         updateByteCounter();
         renderSuggestions();
         queryInput.focus();
@@ -289,14 +296,20 @@ export function mountSearches(body, ctx) {
 
   function commitEditor() {
     const scope = Number(scopeSelect.value);
-    const trimmed = queryInput.value.trim();
+    let trimmed = queryInput.value.trim();
     if (!trimmed) {
       setStatus("Enter a search query first.", "err");
       return;
     }
-    if (utf8ByteLength(trimmed) > MAX_QUERY_BYTES) {
-      setStatus(`Query exceeds ${MAX_QUERY_BYTES} bytes.`, "err");
-      return;
+    const cap = maxBytesFor(scope);
+    if (utf8ByteLength(trimmed) > cap) {
+      if (scope === 4) {
+        // Tags scope: firmware truncates on save, so truncate here at a safe UTF-8 boundary
+        trimmed = truncateUtf8Bytes(trimmed, cap).trim();
+      } else {
+        setStatus(`Query exceeds ${cap} bytes for this scope.`, "err");
+        return;
+      }
     }
 
     const dupIndex = searches.findIndex(
@@ -376,18 +389,21 @@ export function mountSearches(body, ctx) {
 
         const key = line.slice(0, firstTab);
         const rest = line.slice(firstTab + 1);
-        const secondTab = rest.indexOf("\t");
-        const tagPayload = secondTab !== -1
-          ? `${rest.slice(0, secondTab)},${rest.slice(secondTab + 1)}`
-          : rest;
-        latestByKey.set(key, tagPayload);
+        // "key<TAB>F<TAB>tags" = full scraped line; "key<TAB>tags" = 4-tag fallback line
+        const isFull = rest.startsWith("F\t");
+        const tagPayload = isFull ? rest.slice(2) : rest;
+
+        // A fallback line never replaces a full line for the same work
+        const prev = latestByKey.get(key);
+        if (prev && prev.full && !isFull) continue;
+        latestByKey.set(key, { payload: tagPayload, full: isFull });
       }
 
       const counts = new Map();
-      for (const tagLine of latestByKey.values()) {
-        for (const rawTag of tagLine.split(/[,|;]/)) {
+      for (const { payload } of latestByKey.values()) {
+        for (const rawTag of payload.split(";")) {
           const tag = rawTag.trim();
-          if (!tag || utf8ByteLength(tag) > MAX_QUERY_BYTES) continue;
+          if (!tag) continue;
           counts.set(tag, (counts.get(tag) || 0) + 1);
         }
       }
@@ -397,7 +413,7 @@ export function mountSearches(body, ctx) {
         .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag));
       tagsLoaded = true;
       tagLoadNote = tagCatalog.length === 0
-        ? "No tags ≤ 31 bytes found in ao3_tag_text.tsv."
+        ? "No tags found in ao3_tag_text.tsv."
         : "";
       renderSuggestions();
     } catch (err) {
@@ -435,7 +451,10 @@ export function mountSearches(body, ctx) {
       renderList();
     }
   });
-  scopeSelect.addEventListener("change", renderSuggestions);
+  scopeSelect.addEventListener("change", () => {
+    updateByteCounter();
+    renderSuggestions();
+  });
   addBtn.addEventListener("click", commitEditor);
   cancelEditBtn.addEventListener("click", () => {
     resetEditor();
